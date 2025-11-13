@@ -1,0 +1,30 @@
+name = "crl-worker-optimised"
+main = "src/index.js"
+compatibility_date = "2024-09-01"
+
+
+
+
+kv_namespaces = [
+  { binding = "CRL_NAMESPACE", id = "<YOUR_KV_NAMESPACE_ID>" },
+  { binding = "CN_WHITELIST", id = "<YOUR_KV_NAMESPACE_ID>" },
+  { binding = "LARGE_CRL_QUEUE", id = "<YOUR_KV_NAMESPACE_ID>" }  
+]
+
+
+routes = [
+  { pattern = "<URI_PATH>/*", zone_name = "<ZONE_NAME>" },
+  { pattern = "<URI_PATH>", zone_name = "<ZONE_NAME>" }
+]
+
+[observability]
+enabled = true
+
+
+
+
+[vars]
+ENABLE_CN_WHITELIST = "true"
+ENABLE_CRL_CHECK = "true"
+DEFER_NEW_CRLS = "true"
+MTLS_HOST = "<HOST>:<PORT>"
