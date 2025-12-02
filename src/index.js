@@ -151,18 +151,24 @@ async function verifyClientCNAgainstAllowlist(env, request, headers, host, clien
   const WL_KEY = `CN_WL_${btoa(host)}`
 
   // console.log('Checking CN whitelist')
-  // Get the client CN allowlist from workers kv
-  const clientCNAllowlistMap = await loadCNWhitelist(env, host)
-  // console.log('clientCNAllowlistMap', JSON.stringify(clientCNAllowlistMap))
+  // Get the client CN allowlist from workers kv (returns Set of lowercase CNs)
+  const allowedCNsLowerSet = await loadCNWhitelist(env, host)
 
   // Fail closed if no allowlist configured for this host
-  if (!clientCNAllowlistMap || typeof clientCNAllowlistMap !== 'object') {
+  if (!allowedCNsLowerSet || !(allowedCNsLowerSet instanceof Set)) {
     console.log('client CN allowlist not configured', clientCN)
     return new Response('client CN allowlist not configured', { status: 560 })
   }
 
-  // Fail closed if the client CN is not in the allowlist
-  if (!clientCN || clientCNAllowlistMap[clientCN] !== true) {
+  // Fail closed if the client CN is not in the allowlist (case-insensitive check)
+  if (!clientCN) {
+    console.log('client certificate not allowed - no CN provided')
+    return new Response('client certificate not allowed', { status: 561 })
+  }
+
+  // Case-insensitive lookup using Set.has() - O(1) operation
+  const clientCNLower = clientCN.toLowerCase()
+  if (!allowedCNsLowerSet.has(clientCNLower)) {
     console.log('client certificate not allowed', clientCN)
     return new Response('client certificate not allowed', { status: 561 })
   }
@@ -389,14 +395,22 @@ function cnWhitelistKeyForHost(hostHeader) {
   return `CN_WL_${btoa(hostHeader)}`
 }
 
-// Loads the CN whitelist map for the given host from KV. Returns an object map or null.
+// Loads the CN whitelist for the given host from KV. Returns a Set of lowercase CNs or null.
 async function loadCNWhitelist(env, hostHeader) {
   const kvKey = cnWhitelistKeyForHost(hostHeader)
   const entry = await env.CN_WHITELIST.get(kvKey, 'json')
   if (!entry || !entry.common_names || typeof entry.common_names !== 'object') {
     return null
   }
-  return entry.common_names
+  
+  // Convert to Set of lowercase CNs for O(1) lookup
+  const allowedCNsLowerSet = new Set(
+    Object.keys(entry.common_names)
+      .filter(key => entry.common_names[key] === true)
+      .map(key => key.toLowerCase())
+  )
+  
+  return allowedCNsLowerSet
 }
 
 // Checks the request host against env.MTLS_HOST and optionally passes through.
@@ -457,17 +471,19 @@ async function handleRequest(request, env, ctx) {
       } catch (e) {
         console.error('CRL check failed:', e)
         
-        // Fail Open if CRL check fails
-        let requestClone = new Request(request, { headers: headers })
-        // Fetch the request
-        return await fetch(requestClone)
+        // // Fail Open if CRL check fails
+        // let requestClone = new Request(request, { headers: headers })
+        // // Fetch the request
+        // return await fetch(requestClone)
+        return await fetch(request)
       }
     }
 
-    // Clone the request with the updated headers
-    let requestClone = new Request(request, { headers: headers })
-    // Fetch the request
-    return await fetch(requestClone)
+    // // Clone the request with the updated headers
+    // let requestClone = new Request(request, { headers: headers })
+    // // Fetch the request
+    // return await fetch(requestClone)
+    return await fetch(request)
   }
 
     else {
